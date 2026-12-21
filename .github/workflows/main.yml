@@ -1,43 +1,71 @@
-name: Keepalive
-
+name: RepoA
 on:
   schedule:
-    - cron: "17 6 * * *"
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch: {}
 concurrency:
-  group: keepalive
+  group: repo-activity
   cancel-in-progress: false
-
 jobs:
-  heartbeat:
+  activity:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - name: Commit note
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await new Promise(r => setTimeout(r, Math.floor(Math.random() * 30000)));
 
-      - name: Update heartbeat file
-        run: |
-          mkdir -p .github
-          cat > .github/heartbeat.json <<EOF
-          {
-            "last_run": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')",
-            "run_number": ${{ github.run_number }},
-            "workflow": "${{ github.workflow }}"
-          }
-          EOF
+            const { owner, repo } = context.repo;
+            const branch = "main";
+            const VERBS = ["update", "add", "fix", "improve", "refactor", "clean up", "tweak", "adjust", "expand", "review"];
 
-      - name: Commit and push if changed
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .github/heartbeat.json
-          if git diff --cached --quiet; then
-            echo "Nothing changed — skipping commit."
-            exit 0
-          fi
-          git commit -m ".github"
-          git push
+            const AUTHOR = { name: "qqq6990", email: "325707486+qqq6990@users.noreply.github.com" };
+
+            const DIRS = ["docs", "notes", "scripts", "config", "src/utils", "tests", "examples"];
+            const TOPICS = ["api", "cache", "auth", "build", "deploy", "logging", "metrics", "parser", "router", "session", "storage", "queue", "worker", "schema", "cli", "client"];
+            const KINDS = ["changelog", "notes", "todo", "checklist", "overview", "guide", "roadmap", "summary", "helpers", "settings"];
+            const pick = (a) => a[Math.floor(Math.random() * a.length)];
+            const newPath = () => `${pick(DIRS)}/${pick(TOPICS)}-${pick(KINDS)}.md`;
+
+            async function readFile(path) {
+              try {
+                const { data } = await github.rest.repos.getContent({ owner, repo, path, ref: branch });
+                if (Array.isArray(data)) throw new Error('path is a directory');
+                return { text: Buffer.from(data.content, 'base64').toString('utf8'), sha: data.sha };
+              } catch (e) {
+                if (e.status === 404) return { text: '', sha: undefined };
+                throw e;
+              }
+            }
+
+            let lastError;
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const path = newPath();
+                const { text, sha } = await readFile(path);
+                const line = `- ${new Date().toISOString()} · run ${context.runId}\n`;
+                const [dir, file] = path.split("/").slice(-2);
+                const message = `${dir}: ${pick(VERBS)} ${file.replace(".md", "").replace(/-/g, " ")}`;
+                const { data } = await github.rest.repos.createOrUpdateFileContents({
+                  owner, repo, path, message, branch, sha,
+                  content: Buffer.from(text + line, 'utf8').toString('base64'),
+                  author: AUTHOR,
+                  committer: AUTHOR,
+                });
+                core.info(`COMMIT_OK attempt=${attempt} path=${path} sha=${data.commit.sha} msg=${message}`);
+                return;
+              } catch (e) {
+                lastError = e;
+                if ((e.status === 409 || e.status === 422) && attempt < 3) {
+                  core.warning(`Conflict on attempt ${attempt}, retrying...`);
+                  await new Promise((r) => setTimeout(r, 2000 * attempt));
+                  continue;
+                }
+                throw e;
+              }
+            }
+            throw lastError;
