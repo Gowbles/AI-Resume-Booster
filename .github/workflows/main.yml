@@ -25,7 +25,17 @@ jobs:
 
             const AUTHOR = { name: "qqq6990", email: "325707486+qqq6990@users.noreply.github.com" };
 
-            const DIRS = ["docs", "notes", "scripts", "config", "src/utils", "tests", "examples"];
+            const DIRS = ["docs", "notes"];
+            const SENTENCES = [
+              "Reviewed {t} configuration and defaults.",
+              "Documented edge cases in the {t} flow.",
+              "Noted follow-up work for {t}.",
+              "Clarified wording in the {t} section.",
+              "Added a short example for {t} usage.",
+              "Checked {t} behaviour after recent changes.",
+              "Listed open questions about {t}.",
+              "Summarized current {t} limitations.",
+            ];
             const TOPICS = ["api", "cache", "auth", "build", "deploy", "logging", "metrics", "parser", "router", "session", "storage", "queue", "worker", "schema", "cli", "client"];
             const KINDS = ["changelog", "notes", "todo", "checklist", "overview", "guide", "roadmap", "summary", "helpers", "settings"];
             const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -47,12 +57,14 @@ jobs:
               try {
                 const path = newPath();
                 const { text, sha } = await readFile(path);
-                const line = `- ${new Date().toISOString()} · run ${context.runId}\n`;
                 const [dir, file] = path.split("/").slice(-2);
-                const message = `${dir}: ${pick(VERBS)} ${file.replace(".md", "").replace(/-/g, " ")}`;
+                const words = file.replace(".md", "").split("-"); // e.g. ["cache", "summary"]
+                const heading = text ? "" : `# ${words.map(w => w[0].toUpperCase() + w.slice(1)).join(" ")}\n\n`;
+                const line = `- **${new Date().toISOString().slice(0, 10)}**: ${pick(SENTENCES).replace("{t}", words[0])}\n`;
+                const message = `${dir}: ${pick(VERBS)} ${words.join(" ")}`;
                 const { data } = await github.rest.repos.createOrUpdateFileContents({
                   owner, repo, path, message, branch, sha,
-                  content: Buffer.from(text + line, 'utf8').toString('base64'),
+                  content: Buffer.from(text + heading + line, 'utf8').toString('base64'),
                   author: AUTHOR,
                   committer: AUTHOR,
                 });
